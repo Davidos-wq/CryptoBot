@@ -6,12 +6,12 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 import logging
 
-from state import PRICE_CACHE, CANDLES_TTL, _candles_cache, _locks, get_exchange
+from state import PRICE_CACHE, CANDLES_TTL, _candles_cache, _locks
 
 crpto_growth_router = Router()
 
 
-async def get_candles(pair: str, timeframe: str = "1d", limit: int = 100) -> list:
+async def get_candles(pair: str, exchange: ccxt.Exchange, timeframe: str = "1d", limit: int = 100) -> list:
     key = (pair, timeframe)
 
     cached = _candles_cache.get(key)
@@ -24,7 +24,6 @@ async def get_candles(pair: str, timeframe: str = "1d", limit: int = 100) -> lis
         if cached and time.monotonic() - cached[0] < CANDLES_TTL:
             return cached[1]
 
-        exchange = get_exchange()
         candles = await exchange.fetch_ohlcv(pair, timeframe=timeframe, limit=limit)
         _candles_cache[key] = (time.monotonic(), candles)
         return candles
@@ -47,12 +46,11 @@ def to_usdt_market(pair: str) -> tuple[str, bool]:
     return pair, False
 
 
-async def fetch_price(pair: str) -> float | None:
+async def fetch_price(pair: str, exchange: ccxt.Exchange) -> float | None:
     cached = PRICE_CACHE.get(pair)
     if cached is not None:
         return cached
 
-    exchange = get_exchange()
     ticker = await exchange.fetch_ticker(pair)
     return ticker.get("last")
 
@@ -88,7 +86,7 @@ def sma(values: list[float], period: int) -> float:
 
 
 @crpto_growth_router.message(Command("get_price"))
-async def get_signal(message: Message, command: CommandObject) -> None:
+async def get_signal(message: Message, command: CommandObject, exchange: ccxt.Exchange) -> None:
     pair = normalize_pair(command.args)
 
     if not check_split(pair):
@@ -98,7 +96,7 @@ async def get_signal(message: Message, command: CommandObject) -> None:
     market, invert = to_usdt_market(pair)
 
     try:
-        price = await fetch_price(market)
+        price = await fetch_price(market, exchange)
     except ccxt.BadSymbol:
         await message.answer(f"Пари {pair} не існує на біржі.")
         return
@@ -117,7 +115,7 @@ async def get_signal(message: Message, command: CommandObject) -> None:
 
 
 @crpto_growth_router.message(Command("movement_of_coin"))
-async def predict_cryptomove(message: Message, command: CommandObject) -> None:
+async def predict_cryptomove(message: Message, command: CommandObject, exchange: ccxt.Exchange) -> None:
     pair = normalize_pair(command.args)
 
     if not check_split(pair):
@@ -125,7 +123,7 @@ async def predict_cryptomove(message: Message, command: CommandObject) -> None:
         return
 
     try:
-        daily_candles = await get_candles(pair)
+        daily_candles = await get_candles(pair, exchange)
     except ccxt.BadSymbol:
         await message.answer(f"Пари {pair} не існує на біржі.")
         return

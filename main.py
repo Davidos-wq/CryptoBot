@@ -4,6 +4,7 @@ from contextlib import suppress
 from os import getenv
 from pathlib import Path
 
+import ccxt.pro as ccxt
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.filters import CommandStart
@@ -11,7 +12,7 @@ from aiogram.types import Message
 from dotenv import load_dotenv
 import functools
 
-from state import PRICE_CACHE, get_exchange, close_exchange
+from state import PRICE_CACHE
 from cryptomove.pricegrowth import crpto_growth_router
 
 from typing import Any, Awaitable, Callable
@@ -52,8 +53,7 @@ async def start(message: Message) -> None:
     await message.answer("Welcome to the CryptoBot!" )
 
 
-async def stream_all_prices() -> None:
-    exchange = get_exchange()
+async def stream_all_prices(exchange: ccxt.Exchange) -> None:
     logging.info("WebSocket потік цін Binance запущено.")
 
     while True:
@@ -66,9 +66,11 @@ async def stream_all_prices() -> None:
 @errors_handle
 async def main() -> None:
     bot = Bot(token=getenv("BOT_TOKEN"))
-    
+    exchange = ccxt.binance()
+    dp["exchange"] = exchange
+
     dp.include_router(crpto_growth_router)
-    bg_task = asyncio.create_task(stream_all_prices())
+    bg_task = asyncio.create_task(stream_all_prices(exchange))
 
     try:
         while True:
@@ -78,7 +80,7 @@ async def main() -> None:
         bg_task.cancel()
         with suppress(asyncio.CancelledError):
             await bg_task
-        await close_exchange()
+        await exchange.close()
         await bot.session.close()
 
 
