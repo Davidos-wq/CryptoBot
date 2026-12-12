@@ -9,14 +9,39 @@ from aiogram.exceptions import TelegramNetworkError
 from aiogram.filters import CommandStart
 from aiogram.types import Message
 from dotenv import load_dotenv
+import functools
 
 from state import PRICE_CACHE, get_exchange, close_exchange
 from cryptomove.pricegrowth import crpto_growth_router
 
+from typing import Any, Awaitable, Callable
+
 env_path = Path(__file__).resolve().parent / ".env"
-load_dotenv(dotenv_path=env_path, override=True)
 
 dp = Dispatcher()
+
+load_dotenv(dotenv_path=env_path, override=True)
+
+def errors_handle(func:Callable[...,Awaitable[Any]]) -> Callable[...,Awaitable[Any]]:
+    @functools.wraps(func)
+    async def wrapper(*args:Any,**kwargs:Any) -> Any:
+        while True:
+            try:
+                return await func(*args, **kwargs)
+
+            except TelegramNetworkError as e:
+                logging.error(f"Втрачено з'єднання з Telegram ({e}). Повтор через 5 сек...")
+                await asyncio.sleep(5)
+
+            except asyncio.CancelledError:
+                logging.info(f"Задачу {func.__name__} скасовано.")
+                raise
+
+            except Exception as e:
+                logging.warning(f"Помилка WebSocket: {e}. Перепідключення через 3 сек...")
+                await asyncio.sleep(3)
+
+    return wrapper
 
 
 @dp.message(CommandStart())
@@ -32,33 +57,23 @@ async def stream_all_prices() -> None:
     logging.info("WebSocket потік цін Binance запущено.")
 
     while True:
-        try:
-            tickers = await exchange.watch_tickers()
-            for symbol, data in tickers.items():
-                if symbol.endswith("/USDT") and data.get("last") is not None:
-                    PRICE_CACHE[symbol] = data["last"]
-                    
-        except asyncio.CancelledError:
-            logging.warning("Помилка асинхроного режиму")
-
-        except Exception as e:
-            logging.warning(f"Помилка WebSocket: {e}. Перепідключення через 3 сек...")
-            await asyncio.sleep(3)
+        tickers = await exchange.watch_tickers()
+        for symbol, data in tickers.items():
+            if symbol.endswith("/USDT") and data.get("last") is not None:
+                PRICE_CACHE[symbol] = data["last"]
 
 
+@errors_handle
 async def main() -> None:
     bot = Bot(token=getenv("BOT_TOKEN"))
+    
     dp.include_router(crpto_growth_router)
     bg_task = asyncio.create_task(stream_all_prices())
 
     try:
         while True:
-            try:
-                await dp.start_polling(bot)
-                break
-            except TelegramNetworkError as e:
-                logging.error(f"Втрачено з'єднання з Telegram ({e}). Повтор через 5 сек...")
-                await asyncio.sleep(5)
+            await dp.start_polling(bot)
+            break
     finally:
         bg_task.cancel()
         with suppress(asyncio.CancelledError):
