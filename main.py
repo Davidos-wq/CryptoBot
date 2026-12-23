@@ -12,7 +12,8 @@ from aiogram.types import Message
 from dotenv import load_dotenv
 import functools
 
-from state import PRICE_CACHE
+from state import PRICE_CACHE,CoinState,COINSTATE_CACHE
+
 from cryptomove.pricegrowth import crpto_growth_router
 
 from typing import Any, Awaitable, Callable
@@ -59,9 +60,21 @@ async def stream_all_prices(exchange: ccxt.Exchange) -> None:
     while True:
         tickers = await exchange.watch_tickers()
         for symbol, data in tickers.items():
+
+            curent_coinstate = CoinState(symbol)
+
             if symbol.endswith("/USDT") and data.get("last") is not None:
                 PRICE_CACHE[symbol] = data["last"]
 
+            if symbol not in COINSTATE_CACHE:
+                curent_coinstate = CoinState(symbol)
+                curent_coinstate.update(data)
+
+                COINSTATE_CACHE[symbol] = curent_coinstate
+
+
+            else:
+                COINSTATE_CACHE[symbol].update(data)
 
 @errors_handle
 async def main() -> None:
