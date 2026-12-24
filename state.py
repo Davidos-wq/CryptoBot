@@ -50,3 +50,5 @@ COINSTATE_CACHE: dict[str,CoinState] = {}
 CANDLES_TTL: int = 300 
 _candles_cache: dict[tuple[str, str], tuple[float, list]] = {}
 _locks: dict[tuple[str, str], asyncio.Lock] = {}
+
+watch_koin:str = None

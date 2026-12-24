@@ -66,15 +66,34 @@ async def stream_all_prices(exchange: ccxt.Exchange) -> None:
             if symbol.endswith("/USDT") and data.get("last") is not None:
                 PRICE_CACHE[symbol] = data["last"]
 
-            if symbol not in COINSTATE_CACHE:
-                curent_coinstate = CoinState(symbol)
-                curent_coinstate.update(data)
+                if symbol not in COINSTATE_CACHE:
+                    curent_coinstate = CoinState(symbol)
+                    curent_coinstate.update(data)
 
-                COINSTATE_CACHE[symbol] = curent_coinstate
+                    COINSTATE_CACHE[symbol] = curent_coinstate
+
+                else:
+                    COINSTATE_CACHE[symbol].update(data)
 
 
-            else:
-                COINSTATE_CACHE[symbol].update(data)
+async def track_coin(user_id):
+    while True:
+
+        for id,user_info in COINSTATE_CACHE.items():
+
+            
+
+        # if not watch_coin:
+        #     await asyncio.sleep(5)
+            
+        # coin_info = COINSTATE_CACHE.get(watch_coin)
+
+        # if coin_info is not None and coin_info.get_change_percent is not None:
+        #     await message.answer(f"Coin Procents:{coin_info}%")
+
+        # await asyncio.sleep(time)
+
+
 
 @errors_handle
 async def main() -> None:
@@ -83,16 +102,19 @@ async def main() -> None:
     dp["exchange"] = exchange
 
     dp.include_router(crpto_growth_router)
-    bg_task = asyncio.create_task(stream_all_prices(exchange))
 
+    price_info = asyncio.create_task(stream_all_prices(exchange))
+    coint_state = asyncio.create_task(track_coin(time_send,watch_coin))
+    
     try:
         while True:
             await dp.start_polling(bot)
             break
     finally:
-        bg_task.cancel()
+        price_info.cancel()
+        coint_state.cancel()
         with suppress(asyncio.CancelledError):
-            await bg_task
+            await price_info
         await exchange.close()
         await bot.session.close()
 
